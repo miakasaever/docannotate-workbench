@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>手写文本人工校对 · onlineHTR</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="onlineHTR 人工标注首页"><span class="brand-mark">字</span><span>onlineHTR <b>/ 人工校对</b></span></a>
+    <div class="top-actions"><span class="local-badge"><span></span>本地数据</span><a id="exportZip" class="button button-dark" href="/api/export.zip" download>下载完整候选包</a><a id="exportJson" class="export-json" href="/api/export" download>仅下载 JSON</a></div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div><p class="eyebrow">OCR TEXT ANNOTATION · V1.1</p><h1>让人工确认后的文字成为基准</h1><p class="intro-copy">识别结果只作参考。未逐条确认的文字不会进入已确认转写。</p></div>
+      <details class="import-panel" open>
+        <summary>导入原图与 OCR 文本框</summary>
+        <div class="import-fields">
+          <label>原始图片（PNG / JPEG）<input id="imageFile" type="file" accept="image/png,image/jpeg"></label>
+          <label>OCRPage JSON<input id="ocrFile" type="file" accept="application/json,.json"></label>
+          <button id="importButton" class="button button-accent" disabled>载入标注</button>
+        </div>
+        <details class="dataset-fields"><summary>数据集来源（可选；未知时请保留空白）</summary>
+          <div class="dataset-grid"><label>数据集 ID<input id="datasetId" type="text" maxlength="128" placeholder="未知则留空"></label>
+            <label>版本<input id="datasetVersion" type="text" maxlength="128" placeholder="未知则留空"></label>
+            <label>数据划分<select id="datasetSplit"><option value="unknown">未知</option><option>development</option><option>train</option><option>validation</option><option>test</option><option>synthetic</option></select></label>
+            <label>成员清单 SHA-256<input id="membershipSha" type="text" maxlength="64" placeholder="可选"></label></div>
+        </details>
+        <p class="helper">需要与原图匹配的 OCRPage 1.0 JSON。平台保留原文件摘要；不会在浏览器里启动 OCR。</p>
+      </details>
+    </section>
+
+    <div class="workspace">
+      <aside class="sample-rail" aria-label="样本队列">
+        <section class="dataset-progress" aria-label="数据集标注完成情况">
+          <div class="rail-heading dataset-heading"><div><p class="eyebrow">DATASET PROGRESS</p><h2>批次完成标记</h2></div><span id="datasetCount" class="count-pill">0</span></div>
+          <div id="datasetList" class="dataset-list"><div class="empty-list">导入样本后显示批次进度。</div></div>
+          <p class="helper">“已完成”仅表示当前导入的全部样本文字与 bbox 均已确认，不代表官方数据集全量完成。</p>
+        </section>
+        <div class="rail-heading"><div><p class="eyebrow">QUEUE</p><h2>待校对样本</h2></div><span id="sampleCount" class="count-pill">0</span></div>
+        <div id="sampleList" class="sample-list"><div class="empty-list">导入图片和 OCRPage 后开始。</div></div>
+        <div class="rail-note"><strong>保存状态</strong><p id="saveStatus" role="status">等待样本</p><p class="helper">人工答案保存在启动命令指定的输出目录。</p></div>
+      </aside>
+
+      <section class="canvas-column" aria-label="原图与文字框">
+        <div class="canvas-toolbar">
+          <div class="sample-title"><h2 id="currentName">尚未选择样本</h2><span id="sourceMeta" class="muted">导入一组图片和 OCR JSON</span></div>
+          <div class="canvas-tools">
+            <button id="prevSample" class="icon-button" title="上一个样本" aria-label="上一个样本">←</button>
+            <button id="nextSample" class="icon-button" title="下一个样本" aria-label="下一个样本">→</button>
+            <button id="drawToggle" class="button button-outline" aria-pressed="false" disabled>＋ 添加文本框</button>
+          </div>
+        </div>
+        <div id="canvasWrap" class="canvas-wrap">
+          <div id="canvasEmpty" class="canvas-empty"><span class="empty-symbol">▧</span><strong>原图会显示在这里</strong><p>点击文字框查看 OCR 建议，并填写人工确认文本。</p></div>
+          <div id="imageSurface" class="image-surface" hidden>
+            <img id="sourceImage" alt="待人工转写的原始页面">
+            <svg id="boxes" aria-label="OCR 检测框，可点击选择；空白处可绘制新框"></svg>
+          </div>
+          <div id="drawHint" class="draw-hint" hidden>在图片上按住并拖动，绘制新文本框；按 Esc 取消</div>
+        </div>
+        <div class="canvas-caption"><span><i class="legend-box"></i> 待核框</span><span><i class="legend-reviewed"></i> 已核框</span><span><i class="legend-selected"></i> 当前选择（粗边框）</span><span><i class="legend-ignored"></i> 已标记非文本 / 误检</span><span id="imageDimensions"></span></div>
+      </section>
+
+      <aside class="annotation-panel" aria-label="人工转写与 OCR 建议">
+        <div class="annotation-heading"><div><p class="eyebrow">HUMAN TRANSCRIPTION</p><h2>人工确认</h2></div><span id="regionStatus" class="status-chip">未选择</span></div>
+        <section class="bbox-review-checklist" aria-label="BBox 检查清单">
+          <div class="bbox-checklist-heading"><div><p class="eyebrow">BOUNDING BOX REVIEW</p><h3>页面文本框核查</h3></div><span id="bboxReviewSummary">待确认 0 · 无需再核 0</span></div>
+          <div class="bbox-review-tabs" role="tablist" aria-label="文本框核查状态">
+            <button id="bboxPendingTab" class="bbox-review-tab selected" type="button" role="tab" aria-selected="true">待确认 <span id="bboxPendingCount">0</span></button>
+            <button id="bboxReviewedTab" class="bbox-review-tab" type="button" role="tab" aria-selected="false">无需再核 <span id="bboxReviewedCount">0</span></button>
+          </div>
+          <p id="bboxListHint" class="bbox-list-hint">每个框都需人工核查。调整过位置的框会重新待确认；误检会列在“无需再核”中。</p>
+          <div id="bboxReviewList" class="bbox-review-list" role="tabpanel" aria-live="polite"></div>
+        </section>
+        <div id="noRegion" class="no-region">从左侧原图点选一个框，开始校对。</div>
+        <div id="regionEditor" hidden>
+          <div class="region-ident"><span id="regionIndex">区域</span><span id="regionId" class="muted"></span></div>
+          <section class="suggestion-card" aria-labelledby="suggestionTitle">
+            <div class="suggestion-label"><span id="suggestionTitle">OCR 识别建议</span><span id="confidence" class="confidence"></span></div>
+            <p id="suggestionText" class="suggestion-text"></p>
+            <div id="alternatives" class="alternatives"></div>
+            <p id="suggestionSource" class="tiny-note"></p>
+          </section>
+          <label class="text-label" for="humanText">人工确认文本 <span>保留原文空格与换行</span></label>
+          <textarea id="humanText" rows="5" spellcheck="false" placeholder="请对照原图填写；确认空文本时可留空并点击“确认人工文本”"></textarea>
+          <div class="bbox-editor">
+            <div class="bbox-title"><strong>文本框坐标</strong><span>原图像素</span></div>
+            <div class="bbox-fields">
+              <label>x₁<input id="x1" type="number" step="any"></label><label>y₁<input id="y1" type="number" step="any"></label>
+              <label>x₂<input id="x2" type="number" step="any"></label><label>y₂<input id="y2" type="number" step="any"></label>
+            </div>
+            <p class="tiny-note">可在图上拖动文本框，也可修改坐标。</p>
+            <div class="bbox-confirm-row"><span id="bboxReviewStatus" class="bbox-current-status">待确认</span><button id="confirmBbox" class="button button-outline" type="button">确认此框准确，无需再核</button></div>
+          </div>
+          <div class="editor-actions">
+            <button id="saveDraft" class="button button-outline">保存草稿</button>
+            <button id="confirmText" class="button button-accent">确认人工文本与此框</button>
+          </div>
+          <div class="secondary-actions"><button id="ignoreRegion" class="text-button">标记为非文字 / 误检</button><button id="restoreRegion" class="text-button" hidden>恢复此区域</button></div>
+          <p class="privacy-note">点击“采用建议”只会填入编辑框；点击确认会同时确认当前文字与 bbox。之后调整坐标会重新将 bbox 标为待确认。</p>
+        </div>
+        <div class="panel-footer">
+          <div class="progress-title"><strong>文字转写</strong><span id="progressText">—</span></div><div class="progress-track"><span id="progressBar"></span></div>
+          <div class="progress-title bbox-progress-title"><strong>bbox 核查</strong><span id="bboxProgressText">—</span></div><div class="progress-track bbox-progress-track"><span id="bboxProgressBar"></span></div>
+          <p id="exportReadiness" class="tiny-note">尚未完成所有区域。</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <footer><span>OCR 建议与人工转写分开保存</span><span>OCR annotation v1.1 · 本地 loopback 服务</span></footer>
+</body>
+</html>

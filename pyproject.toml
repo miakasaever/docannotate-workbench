@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "document-annotation-workbench"
+version = "0.1.0"
+description = "Local annotation workbench for page transcription, note regions and document hierarchies"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pydantic==2.11.7"]
+
+[project.optional-dependencies]
+browser-test = ["playwright==1.48.0"]
+
+[project.scripts]
+docannotate = "docannotate.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+docannotate = ["demo_data/*.png", "web/*.html", "web/*.css", "web/*.js"]

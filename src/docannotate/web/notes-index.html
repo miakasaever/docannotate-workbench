@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{PAGE_TITLE}} · 笔记核验</title>
+  <link rel="stylesheet" href="/notes/styles.css">
+</head>
+<body>
+  <header class="appbar">
+    <a class="brand" href="/notes/" aria-label="笔记核验首页">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6zM14 4v5h4M9 12h6M9 16h4"/></svg></span>
+      <span>笔记核验<small>文档标注工作台</small></span>
+    </a>
+    <div class="appbar-actions">
+      <p id="save-status" class="save-status" role="status" aria-live="polite">正在加载…</p>
+      <details id="workspace-menu" class="workspace-menu">
+        <summary aria-label="更多文件与工作区操作">更多 <span aria-hidden="true">⌄</span></summary>
+        <div class="menu-content">
+          <p class="menu-label">文件与工作区</p>
+          <button id="save" type="button">立即保存</button>
+          <button id="download" type="button">导出本页标注</button>
+          <button id="export-all" type="button">导出整批标注</button>
+          <label class="file-action">导入标注文件<input id="load" class="file-input" type="file" accept="application/json,.json"></label>
+          <button id="backup" type="button">备份未保存的草稿</button>
+          <div class="menu-divider"></div>
+          <label class="field-label">核验人 <span class="optional">选填</span><input id="reviewer" maxlength="256" placeholder="姓名或代号"></label>
+          <a class="menu-link" href="/ocr/">打开旧版OCR工具 ↗</a>
+          <p class="menu-note">修改会自动保存。导出仍是核验候选，不会自动用于训练或评分。</p>
+        </div>
+      </details>
+    </div>
+  </header>
+  <aside id="recovery" class="save-recovery" role="alert" hidden>
+    <p id="recovery-reason"></p>
+    <button id="recover-save" type="button">重试保存</button>
+    <button id="recover-backup" type="button">下载草稿</button>
+    <button id="recover-reload" type="button">载入服务器版本</button>
+  </aside>
+
+  <main class="workspace">
+    <aside class="sidebar" aria-label="文档与区域导航">
+      <div class="document-switcher">
+        <details id="document-picker">
+          <summary><span class="document-icon" aria-hidden="true">▤</span><span><small>当前文档</small><strong>{{PAGE_TITLE}}</strong></span><span class="chevron" aria-hidden="true">⌄</span></summary>
+          <div class="document-menu">
+            <div class="document-menu-heading"><strong>切换文档</strong><button id="refresh-queue" type="button" class="text-button">刷新</button></div>
+            <label class="sr-only" for="page-filter">文档筛选</label>
+            <select id="page-filter"><option value="all">全部文档</option><option value="pending">未完成</option><option value="complete">已逐项确认</option></select>
+            <div id="pages"></div>
+          </div>
+        </details>
+        <p id="cohort-progress" class="cohort-progress"></p>
+      </div>
+      <div class="region-navigation-heading">
+        <div class="section-heading"><h2>文本区域</h2><span id="ui-region-total" class="count-badge">—</span></div>
+        <p id="ui-region-summary">对照原图，逐项核验</p>
+        <progress id="ui-region-progress" max="1" value="0" aria-label="当前页区域核验进度"></progress>
+      </div>
+      <nav id="regions" aria-label="本页待核验区域"></nav>
+      <div class="sidebar-secondary">
+        <details id="deleted-list"><summary>已删除空白框 <span id="deleted-count">0</span></summary><div id="deleted-regions"></div></details>
+        <details id="split-history"><summary>拆分记录 <span id="split-count">0</span></summary><div id="split-records"></div></details>
+        <details id="structure-view"><summary>查看层级结构</summary><div id="structure-tree"></div></details>
+      </div>
+      <div class="page-review">
+        <label class="check-label"><input id="quality" type="checkbox"><span>本页图片完整、可读<small>完成所有区域后，再确认整页</small></span></label>
+        <p id="completion" data-complete="false">本页核验中</p>
+      </div>
+    </aside>
+
+    <section class="picture" aria-label="原始笔记与文本框">
+      <div class="canvas-toolbar">
+        <div><span class="eyebrow">原始笔记</span><p id="progress"></p></div>
+        <label class="zoom-control"><span>缩放</span><select id="zoom" aria-label="原图缩放"><option value="100">适应宽度</option><option value="150">150%</option><option value="200">200%</option></select></label>
+      </div>
+      <div class="canvas-scroll">
+        <div class="image-wrap"><img id="source-image" src="{{SOURCE_IMAGE_URL}}" alt="原始笔记"><svg id="boxes" viewBox="0 0 {{IMAGE_WIDTH}} {{IMAGE_HEIGHT}}" aria-label="可点击的文本区域"></svg></div>
+      </div>
+      <div class="canvas-legend"><span><i class="legend-current"></i>当前区域</span><span><i class="legend-reviewed"></i>框已核验</span><span>点击选框，拖动四角调整范围</span></div>
+    </section>
+
+    <section class="inspector" aria-label="区域核验编辑器">
+      <div class="inspector-heading">
+        <div class="section-heading"><h2 id="ui-region-position">当前区域</h2><span id="ui-region-state" class="state-badge">待核验</span></div>
+        <p class="region-identity">区域ID <span id="rid"></span></p>
+      </div>
+      <div class="inspector-body">
+        <section class="editor-section">
+          <label class="field-label" for="text">核对文字<span class="field-hint">逐字对照原图，可直接修改</span></label>
+          <textarea id="text" spellcheck="false" placeholder="输入本区域的准确文字"></textarea>
+          <p id="unknown" class="field-warning"></p>
+        </section>
+        <section class="editor-section">
+          <h3>组织结构</h3>
+          <div class="structure-fields">
+            <label class="field-label">区域类型<select id="role"></select></label>
+            <label class="field-label">所属父级<select id="parent"></select></label>
+          </div>
+        </section>
+        <section class="editor-section review-section">
+          <h3>逐项核验<span class="section-hint">父级无法确定时保留未决，也可一并确认</span></h3>
+          <div class="checks">
+            <label class="review-check"><input id="text-confirm" type="checkbox"><span>文字正确</span></label>
+            <label class="review-check"><input id="bbox-confirm" type="checkbox"><span>框选正确</span></label>
+            <label class="review-check"><input id="structure-confirm" type="checkbox"><span>结构已核对</span></label>
+          </div>
+        </section>
+        <div class="advanced-sections">
+          <details id="geometry-options"><summary>调整边界与阅读顺序</summary><div class="disclosure-content">
+            <div class="bbox"><label>x1<input id="x1" type="number"></label><label>y1<input id="y1" type="number"></label><label>x2<input id="x2" type="number"></label><label>y2<input id="y2" type="number"></label></div>
+            <div class="reading-order"><span>阅读顺序</span><button id="up" type="button">上移</button><button id="down" type="button">下移</button></div>
+          </div></details>
+          <details id="split-options"><summary>拆分过大的区域</summary><div class="disclosure-content">
+            <p id="split-hint" class="field-hint"></p>
+            <button id="split-publisher" type="button">预览原始子框</button>
+            <button id="split-manual" type="button">人工拖动分段</button>
+            <button id="split-toggle" type="button" hidden>撤销拆分</button>
+            <button id="split-cancel-pending" type="button" hidden>撤销未保存的拆分操作</button>
+          </div></details>
+          <details id="region-notes"><summary>添加区域备注</summary><div class="disclosure-content"><label class="sr-only" for="notes">区域备注</label><textarea id="notes" placeholder="记录不确定之处或需要复查的内容"></textarea></div></details>
+          <details id="source-details"><summary>查看发布方原始转写</summary><div class="disclosure-content"><p class="field-hint">来源类型：<span id="source-category"></span></p><pre id="source-text"></pre></div></details>
+          <details id="region-options"><summary>更多区域操作</summary><div class="disclosure-content">
+            <label class="check-label"><input id="known-empty" type="checkbox"><span>保留此框，确认其中确实没有文字</span></label>
+            <div class="blank-actions">
+              <p id="blank-state" role="status"></p>
+              <label id="blank-option" class="check-label"><input id="blank-confirm" type="checkbox"><span>此框为空白，没有需要保留的内容</span></label>
+              <button id="delete-blank" type="button" class="danger-button">删除空白框</button>
+              <button id="restore-blank" type="button" hidden>恢复此框并重新核验</button>
+            </div>
+          </div></details>
+        </div>
+      </div>
+      <footer class="inspector-footer">
+        <p id="message" role="status" aria-live="polite"></p>
+        <button id="confirm-next" class="primary-button" type="button">确认本区域并继续 <span aria-hidden="true">→</span></button>
+        <p class="confirmation-hint">确认文字、框选和当前结构，进入下一待核验区域</p>
+      </footer>
+    </section>
+  </main>
+  <dialog id="split-dialog" aria-labelledby="split-dialog-title">
+    <div class="split-heading"><h2 id="split-dialog-title">拆分预览</h2><button id="split-close" type="button" aria-label="关闭拆分预览">×</button></div>
+    <p id="split-description" class="field-hint"></p>
+    <div class="split-workspace">
+      <div class="split-image"><svg id="split-preview" viewBox="0 0 {{IMAGE_WIDTH}} {{IMAGE_HEIGHT}}" aria-label="子框预览"></svg></div>
+      <div class="split-form">
+        <div id="split-manual-editor" hidden>
+          <label class="field-label" for="split-axis">原图分段方向</label><select id="split-axis"><option value="y">上下分段（多行）</option><option value="x">左右分段（同一行）</option></select>
+          <label class="field-label" for="split-text">点在两段文字之间</label>
+          <textarea id="split-text" readonly spellcheck="false"></textarea>
+          <button id="split-add-cut" type="button">在光标处添加分界</button>
+          <button id="split-reset-cuts" type="button">重设分界</button>
+        </div>
+        <div id="split-children"></div>
+      </div>
+    </div>
+    <p id="split-error" class="field-warning" role="status"></p>
+    <div class="split-footer"><button id="split-apply" type="button" class="primary-button">确认拆分并保存</button></div>
+  </dialog>
+  <noscript>请使用启用JavaScript的浏览器。</noscript>
+  <script type="application/json" id="packet">{{ORIGINAL_PACKET}}</script>
+  <script type="application/json" id="review-state">{{CURRENT_STATE}}</script>
+  <script type="application/json" id="split-catalog">{{SPLIT_CATALOG}}</script>
+  <script src="/notes/core.js" defer></script>
+  <script src="/notes/disposition.js" defer></script>
+  <script src="/notes/segmentation.js" defer></script>
+  <script src="/notes/editor.js" defer></script>
+  <script src="/notes/app.js" defer></script>
+  <script src="/notes/split-ui.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "schema_version": "document-annotation-input-1.0",
+  "dataset_id": "example",
+  "dataset_version": "1",
+  "documents": [{
+    "id": "document-01",
+    "pages": [{
+      "id": "page-01",
+      "image": "page-01.png",
+      "regions": [
+        {"id": "heading-01", "bbox": [20, 15, 240, 52], "text": "章节标题", "role": "section_heading"},
+        {"id": "body-01", "bbox": [20, 65, 240, 115], "text": null, "role": "paragraph", "parent_id": "heading-01"}
+      ]
+    }]
+  }]
+}
